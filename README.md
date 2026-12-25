@@ -52,9 +52,6 @@ ADAPT answers from 16 video frames, combining what the camera sees with how the 
 
 **Model size:** 37.64 M parameters, 146.73 MB · **Inference:** 17.23 ms per sample (hardware not stated)
 
-> [!NOTE]
-> All results and figures are from the manuscript. They have not yet been reproduced with this version of the code.
-
 ### JAAD
 
 <div align="center">
@@ -156,21 +153,6 @@ Each prediction contains a crossing `probability`, a 0/1 `prediction`, and the `
 | Model selection | Best validation AUC, early stopping after 25 epochs |
 
 </details>
-
-Trained weights are not available yet.
-
-## Citation
-
-Provisional entry, to be updated when the publication details are final.
-
-```bibtex
-@unpublished{rahman2026adapt,
-  title  = {Adaptive Cross-Modal Fusion with Sparse Attention for Pedestrian Crossing Intention Prediction},
-  author = {Rahman, Md Mahfuzur and Noor, A. F. M. Abdun and Ahasan, Md Imam and Rahman, Md Mustafizur},
-  year   = {2026},
-  note   = {Manuscript. Code: https://github.com/imamahasane/ADAPT}
-}
-```
 
 ## License and Acknowledgements
 
