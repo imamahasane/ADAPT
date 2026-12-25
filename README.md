@@ -3,7 +3,6 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
 [![PyTorch 2.1+](https://img.shields.io/badge/PyTorch-2.1+-ee4c2c.svg)](https://pytorch.org/)
-[![arXiv](https://img.shields.io/badge/arXiv-2607.12293-b31b1b.svg)](https://arxiv.org/abs/2607.12293)
 
 PyTorch implementation of **ADAPT**, which predicts whether a pedestrian will cross the road 1-2 seconds ahead. It reads 16 video frames
 and combines RGB, depth and semantic images with vehicle speed, bounding boxes and body pose.
