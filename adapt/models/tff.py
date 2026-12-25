@@ -1,3 +1,4 @@
+
 from __future__ import annotations
 
 import torch
@@ -5,6 +6,7 @@ import torch.nn as nn
 
 
 class TemporalFeatureFusion(nn.Module):
+
     def __init__(
         self,
         seq_len: int = 16,
@@ -13,43 +15,34 @@ class TemporalFeatureFusion(nn.Module):
         num_heads: int = 8,
         mlp_ratio: float = 4.0,
         dropout: float = 0.1,
-        classifier_dropout: float = 0.3,
+        head_dim: int = 128,
+        head_dropout: float = 0.3,
     ) -> None:
         super().__init__()
         self.cls_token = nn.Parameter(torch.zeros(1, 1, embed_dim))
         self.pos_embed = nn.Parameter(torch.zeros(1, seq_len + 1, embed_dim))
-        encoder_layer = nn.TransformerEncoderLayer(
-            d_model=embed_dim,
-            nhead=num_heads,
-            dim_feedforward=int(embed_dim * mlp_ratio),
-            dropout=dropout,
-            activation="gelu",
-            batch_first=True,
-            norm_first=False,
-        )
-        self.encoder = nn.TransformerEncoder(encoder_layer, num_layers=depth)
-        self.norm = nn.LayerNorm(embed_dim)
-        self.head_fc1 = nn.Linear(embed_dim, 128)
-        self.head_dropout = nn.Dropout(classifier_dropout)
-        self.head_fc2 = nn.Linear(128, 1)
-        self.act = nn.ReLU(inplace=True)
-        self.reset_parameters()
-
-    def reset_parameters(self) -> None:
         nn.init.trunc_normal_(self.cls_token, std=0.02)
         nn.init.trunc_normal_(self.pos_embed, std=0.02)
+        # Built one by one, because nn.TransformerEncoder deep-copies one layer and all would start with equal weights.
+        self.layers = nn.ModuleList(
+            nn.TransformerEncoderLayer(
+                embed_dim, num_heads, int(embed_dim * mlp_ratio), dropout, "gelu", batch_first=True, norm_first=True
+            )
+            for _ in range(depth)
+        )
+        self.norm = nn.LayerNorm(embed_dim)
+        self.fc1 = nn.Linear(embed_dim, head_dim)
+        self.head_dropout = nn.Dropout(head_dropout)
+        self.fc2 = nn.Linear(head_dim, 1)
 
-    def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
-        b = x.shape[0]
-        cls = self.cls_token.expand(b, -1, -1)
-        x = torch.cat([cls, x], dim=1)
-        x = x + self.pos_embed[:, : x.shape[1], :]
-        x = self.norm(self.encoder(x))
-        cls_repr = x[:, 0, :]
-        hidden = self.head_dropout(self.act(self.head_fc1(cls_repr)))
-        prob = torch.sigmoid(self.head_fc2(hidden)).squeeze(-1)
-        aux = {"cls_repr": cls_repr, "token_sequence": x}
-        return prob, aux
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        if x.shape[1] + 1 != self.pos_embed.shape[1]:
+            raise ValueError(f"Expected {self.pos_embed.shape[1] - 1} frames, got {x.shape[1]}")
+        h = torch.cat([self.cls_token.expand(x.shape[0], -1, -1).to(x.dtype), x], dim=1) + self.pos_embed
+        for layer in self.layers:
+            h = layer(h)
+        cls = self.norm(h)[:, 0]
+        return self.fc2(self.head_dropout(torch.relu(self.fc1(cls)))).squeeze(-1)
 
-    def head_weight_matrices(self) -> list[torch.Tensor]:
-        return [self.head_fc1.weight, self.head_fc2.weight]
+    def head_weights(self) -> list[torch.Tensor]:
+        return [self.fc1.weight, self.fc2.weight]

@@ -1,0 +1,3 @@
+model:
+  vfe:
+    checkpoint_path: REQUIRED     # ImageNet-22K weights for Swin-V2-T

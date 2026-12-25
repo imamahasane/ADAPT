@@ -1,0 +1,20 @@
+# Small engineering check on real JAAD_beh clips. Same model as full.yaml; only scale and execution differ.
+# Its metrics say nothing about the performance of ADAPT.
+base: base.yaml
+experiment_name: pilot_jaad_beh
+run_kind: pilot
+data:
+  dataset: jaad_beh
+  root: data/processed/jaad_beh_pilot
+  train_manifest: data/processed/jaad_beh_pilot/train.jsonl
+  val_manifest: data/processed/jaad_beh_pilot/val.jsonl
+  test_manifest: data/processed/jaad_beh_pilot/test.jsonl
+  num_workers: 2
+train:
+  epochs: 4
+  stage1_epochs: 2              # moved from 20 so that both fine-tuning stages are exercised
+  batch_size: 4
+  micro_batch_size: 2
+  checkpoint_every_steps: 20
+eval:
+  batch_size: 2

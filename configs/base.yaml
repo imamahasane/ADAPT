@@ -1,35 +1,21 @@
-experiment_name: adapt_base
+# Shared defaults. Values come from the paper unless the comment says otherwise.
+experiment_name: adapt
 seed: 3407
-output:
-  root: ./outputs
-reproducibility:
-  deterministic: true
-  cudnn_benchmark: false
-
-dist:
-  backend: nccl
-  sync_batchnorm: true
-
-data:
-  dataset_name: jaad
-  image_size: 256
-  observation_len: 16
-  num_workers: 4
-  speed_max: 60.0
-  train_manifest: ./manifests/jaad_train.json
-  val_manifest: ./manifests/jaad_val.json
-  test_manifest: ./manifests/jaad_test.json
+output_root: outputs
+run_kind: full                  # pilot checkpoints are marked and can never pass as research results
 
 model:
   vfe:
     model_name: swinv2_tiny_window16_256
     out_dim: 256
-    pretrained: false
-    pretrained_checkpoint: null
-    strict_checkpoint: false
+    pretrained: true            # ImageNet-1K
+    checkpoint_path: null       # local weights file; takes priority over downloading
+    drop_path_rate: 0.1         # timm default; not stated in the paper
+    grad_checkpointing: false
   cmga:
     channels: 256
     reduction: 16
+    routing: adaptive           # fixed = ablation v4
   mfe:
     input_dim: 41
     model_dim: 256
@@ -37,36 +23,57 @@ model:
     d_state: 16
     d_conv: 4
     expand: 2
+    encoder: mamba              # transformer = ablation v2
+    implementation: official    # reference = pure PyTorch, for machines without CUDA; never chosen automatically
   scma:
     in_dim: 256
     proj_dim: 128
-    top_k: 2
+    top_k: 2                    # 3 = dense = ablation v3
   tff:
     embed_dim: 384
     depth: 4
     num_heads: 8
     mlp_ratio: 4.0
     dropout: 0.1
-    classifier_dropout: 0.3
+    head_dim: 128
+    head_dropout: 0.3
+
+data:
+  dataset: null
+  root: null                    # folder that manifest paths are relative to
+  train_manifest: null
+  val_manifest: null
+  test_manifest: null
+  image_size: 256
+  observation_len: 16
+  num_workers: 4
+  weighted_sampler: false       # class imbalance is handled by the loss weights
+  augment:
+    flip_p: 0.5
+    color_jitter: 0.1           # strengths below are not given in the paper
+    bbox_noise_std: 0.01
+    pose_noise_std: 0.01
+    modality_drop_p: 0.1
 
 train:
   epochs: 150
-  batch_size_per_gpu: 8
+  batch_size: 32                # effective batch over all GPUs and accumulation steps
+  micro_batch_size: 8           # per GPU per forward pass
+  stage1_epochs: 20
+  lr: 1.0e-4
+  backbone_lr: 1.0e-5
+  layer_decay: 0.8
+  weight_decay: 0.01
+  warmup_fraction: 0.05
+  grad_clip: 1.0
   amp: true
-  lr_main: 2.0e-5
-  lr_backbone: 0.0
-  lr_backbone_stage2: 2.0e-6
-  lr_backbone_stage3: 2.0e-6
-  decay_epoch: 100
-  lr_decay_factor: 0.1
-  grad_clip_norm: 1.0
   early_stopping_patience: 25
-  schedule:
-    stage1_end: 20
-    stage2_end: 80
-    strict_vfe_freeze_rule: true
-  loss:
-    mu: 1.0e-3
+  mu: 1.0e-3
+  checkpoint_every_steps: 0     # extra mid-epoch saves; 0 = once per epoch
+  deterministic: false
+  sync_batchnorm: true
+  requires_confirmation: false
 
 eval:
   threshold: 0.5
+  batch_size: 8

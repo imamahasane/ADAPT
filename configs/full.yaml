@@ -1,0 +1,5 @@
+# Paper training protocol. Pick a dataset with jaad_beh.yaml, jaad_all.yaml or pie.yaml, which inherit from this file.
+base: base.yaml
+run_kind: full
+train:
+  requires_confirmation: true   # train.py refuses to start without --confirm-full-run

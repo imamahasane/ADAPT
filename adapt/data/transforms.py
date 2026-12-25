@@ -1,47 +1,76 @@
+
+
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Dict, Tuple
 
-import numpy as np
 import torch
 
+from adapt.models.vfe import VISUAL_MODALITIES
+from adapt.preprocessing.pose import FLIP_ORDER
 
-IMAGENET_MEAN = torch.tensor([0.485, 0.456, 0.406], dtype=torch.float32).view(3, 1, 1)
-IMAGENET_STD = torch.tensor([0.229, 0.224, 0.225], dtype=torch.float32).view(3, 1, 1)
+IMAGENET_MEAN = torch.tensor([0.485, 0.456, 0.406]).view(3, 1, 1)
+IMAGENET_STD = torch.tensor([0.229, 0.224, 0.225]).view(3, 1, 1)
+_GREY = torch.tensor([0.299, 0.587, 0.114]).view(3, 1, 1)
+
+
+def normalize(images: torch.Tensor) -> torch.Tensor:
+    return (images - IMAGENET_MEAN) / IMAGENET_STD
+
+
+def flip_boxes(boxes: torch.Tensor) -> torch.Tensor:
+    x1, y1, x2, y2 = boxes.unbind(-1)
+    return torch.stack([1 - x2, y1, 1 - x1, y2], dim=-1)
+
+
+def flip_pose(pose: torch.Tensor) -> torch.Tensor:
+    
+    joints = pose.unflatten(-1, (18, 2))[..., FLIP_ORDER, :].clone()
+    present = (joints != 0).any(-1)
+    joints[..., 0] = torch.where(present, 1 - joints[..., 0], joints[..., 0])
+    return joints.flatten(-2)
+
+
+def color_jitter(rgb: torch.Tensor, strength: float, generator: torch.Generator) -> torch.Tensor:
+    brightness, contrast, saturation = (1 + strength * (2 * torch.rand(3, generator=generator) - 1)).tolist()
+    rgb = (rgb * brightness).clamp(0, 1)
+    mean = (rgb * _GREY).sum(1, keepdim=True).mean((-2, -1), keepdim=True)
+    rgb = (mean + (rgb - mean) * contrast).clamp(0, 1)
+    grey = (rgb * _GREY).sum(1, keepdim=True)
+    return (grey + (rgb - grey) * saturation).clamp(0, 1)
 
 
 @dataclass
-class ClipAugmenter:
-    horizontal_flip_p: float = 0.5
-    train: bool = True
+class ClipAugmentation:
 
-    def __call__(self, sample: Dict[str, torch.Tensor]) -> Dict[str, torch.Tensor]:
-        if not self.train:
-            return sample
-        do_flip = np.random.rand() < self.horizontal_flip_p
-        if not do_flip:
-            return sample
+    flip_p: float = 0.5
+    color_jitter: float = 0.1
+    bbox_noise_std: float = 0.01
+    pose_noise_std: float = 0.01
+    modality_drop_p: float = 0.1
 
-        for key in ["rgb", "local_depth", "global_semantic", "global_depth"]:
-            sample[key] = torch.flip(sample[key], dims=[-1])
+    def __call__(self, sample: dict[str, torch.Tensor], generator: torch.Generator) -> dict[str, torch.Tensor]:
 
-        width = 256.0
-        bboxes = sample["bbox"].clone()
-        x1 = bboxes[..., 0].clone()
-        x2 = bboxes[..., 2].clone()
-        bboxes[..., 0] = 1.0 - x2
-        bboxes[..., 2] = 1.0 - x1
-        sample["bbox"] = bboxes
+        def chance(p: float) -> bool:
+            return torch.rand((), generator=generator).item() < p
 
-        pose = sample["pose"].clone()
-        if pose.shape[-1] == 36:
-            coords = pose[..., :34].reshape(*pose.shape[:-1], 17, 2)
-            coords[..., 0] = 1.0 - coords[..., 0]
-            pose[..., :34] = coords.reshape(*pose.shape[:-1], 34)
-        sample["pose"] = pose
+        if chance(self.flip_p):
+            for key in VISUAL_MODALITIES:
+                sample[key] = sample[key].flip(-1)
+            sample["bbox"], sample["pose"] = flip_boxes(sample["bbox"]), flip_pose(sample["pose"])
+        if self.color_jitter > 0:
+            sample["rgb"] = color_jitter(sample["rgb"], self.color_jitter, generator)
+        if self.bbox_noise_std > 0:
+            noise = torch.randn(sample["bbox"].shape, generator=generator) * self.bbox_noise_std
+            sample["bbox"] = (sample["bbox"] + noise).clamp(0, 1)
+        if self.pose_noise_std > 0:
+            noise = torch.randn(sample["pose"].shape, generator=generator) * self.pose_noise_std
+            sample["pose"] = torch.where(sample["pose"] != 0, (sample["pose"] + noise).clamp(0, 1), sample["pose"])
         return sample
 
-
-def normalize_rgb_like(t: torch.Tensor) -> torch.Tensor:
-    return (t - IMAGENET_MEAN.to(t.device)) / IMAGENET_STD.to(t.device)
+    def choose_dropped(self, generator: torch.Generator) -> list[str]:
+        names = [*VISUAL_MODALITIES, "speed", "bbox", "pose"]
+        dropped = [n for n, r in zip(names, torch.rand(len(names), generator=generator), strict=True) if r < self.modality_drop_p]
+        if all(n in dropped for n in VISUAL_MODALITIES):
+            dropped.remove("rgb")
+        return dropped

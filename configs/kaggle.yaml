@@ -1,0 +1,7 @@
+# Memory settings for 16 GB GPUs (micro batch 2 peaked at 9.9 GB on a Kaggle T4). Merge with --set or copy into a dataset config; the effective batch stays 32.
+base: full.yaml
+data:
+  num_workers: 4
+train:
+  micro_batch_size: 2
+  checkpoint_every_steps: 100

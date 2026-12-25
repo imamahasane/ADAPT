@@ -1,36 +1,63 @@
+
 from __future__ import annotations
 
 from copy import deepcopy
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any
 
 import yaml
 
 
-def _deep_update(base: Dict[str, Any], extra: Dict[str, Any]) -> Dict[str, Any]:
+def _merge(base: dict[str, Any], extra: dict[str, Any]) -> dict[str, Any]:
+    out = deepcopy(base)
     for key, value in extra.items():
-        if isinstance(value, dict) and isinstance(base.get(key), dict):
-            base[key] = _deep_update(base[key], value)
+        if isinstance(value, dict) and isinstance(out.get(key), dict):
+            out[key] = _merge(out[key], value)
         else:
-            base[key] = value
-    return base
+            out[key] = deepcopy(value)
+    return out
 
 
-def load_config(path: str | Path, overrides: Dict[str, Any] | None = None) -> Dict[str, Any]:
+def _check_known(base: dict[str, Any], extra: dict[str, Any], path: str = "") -> None:
+    """Reject misspelt keys, which would otherwise be ignored silently."""
+    for key, value in extra.items():
+        if key not in base:
+            raise KeyError(f"Unknown config key '{path}{key}'")
+        if isinstance(value, dict) and isinstance(base[key], dict):
+            _check_known(base[key], value, f"{path}{key}.")
+
+
+def apply_overrides(cfg: dict[str, Any], overrides: dict[str, Any]) -> dict[str, Any]:
+    _check_known(cfg, overrides)
+    return _merge(cfg, overrides)
+
+
+def load_config(path: str | Path, overrides: dict[str, Any] | None = None) -> dict[str, Any]:
     path = Path(path)
-    with path.open("r", encoding="utf-8") as f:
-        cfg = yaml.safe_load(f)
-    if "base" in cfg:
-        base_path = (path.parent / cfg["base"]).resolve()
-        base_cfg = load_config(base_path)
-        cfg = _deep_update(base_cfg, {k: v for k, v in cfg.items() if k != "base"})
-    if overrides:
-        cfg = _deep_update(cfg, deepcopy(overrides))
-    return cfg
+    cfg = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    parent = cfg.pop("base", None)
+    if parent:
+        base = load_config(path.parent / parent)
+        _check_known(base, cfg)
+        cfg = _merge(base, cfg)
+    return apply_overrides(cfg, overrides) if overrides else cfg
 
 
-def save_config(cfg: Dict[str, Any], path: str | Path) -> None:
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8") as f:
-        yaml.safe_dump(cfg, f, sort_keys=False)
+def parse_overrides(items: list[str]) -> dict[str, Any]:
+    """['train.epochs=3'] -> {'train': {'epochs': 3}}; values are parsed as YAML."""
+    out: dict[str, Any] = {}
+    for item in items:
+        key, sep, value = item.partition("=")
+        if not sep:
+            raise ValueError(f"Override '{item}' must look like key.subkey=value")
+        node = out
+        *parents, leaf = key.split(".")
+        for name in parents:
+            node = node.setdefault(name, {})
+        node[leaf] = yaml.safe_load(value)
+    return out
+
+
+def save_config(cfg: dict[str, Any], path: str | Path) -> None:
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    Path(path).write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")

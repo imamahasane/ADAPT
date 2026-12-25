@@ -1,0 +1,17 @@
+# Core. Install PyTorch for your CUDA version first. mamba-ssm is installed by scripts/install_mamba.py.
+torch>=2.1
+timm>=1.0
+einops
+numpy
+pillow
+pyyaml
+scikit-learn
+tensorboard
+matplotlib
+safetensors
+# Data preparation
+transformers>=4.45
+opencv-python-headless
+# Tests and linting
+pytest
+ruff

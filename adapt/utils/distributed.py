@@ -1,72 +1,66 @@
 from __future__ import annotations
 
 import os
-from contextlib import nullcontext
-from typing import Iterator
+from dataclasses import dataclass
+from datetime import timedelta
 
 import torch
 import torch.distributed as dist
 
 
-def is_dist_avail_and_initialized() -> bool:
-    return dist.is_available() and dist.is_initialized()
+@dataclass(frozen=True)
+class Runtime:
+    device: torch.device
+    rank: int = 0
+    world_size: int = 1
+
+    @property
+    def is_main(self) -> bool:
+        return self.rank == 0
+
+    @property
+    def distributed(self) -> bool:
+        return self.world_size > 1
+
+    def barrier(self) -> None:
+        if self.distributed:
+            dist.barrier()
+
+    def mean(self, value: float) -> float:
+        """Average of a number over all processes."""
+        if not self.distributed:
+            return value
+        tensor = torch.tensor(value, dtype=torch.float64, device=self.device)
+        dist.all_reduce(tensor)
+        return tensor.item() / self.world_size
+
+    def any(self, flag: bool) -> bool:
+        return self.mean(float(flag)) > 0
 
 
-def get_rank() -> int:
-    return dist.get_rank() if is_dist_avail_and_initialized() else 0
+def pick_device(name: str = "auto") -> torch.device:
+
+    if name == "auto":
+        name = os.environ.get("ADAPT_DEVICE", "auto")
+    if name != "auto":
+        return torch.device(name)
+    if torch.cuda.is_available():
+        return torch.device("cuda")
+    return torch.device("mps" if torch.backends.mps.is_available() else "cpu")
 
 
-def get_world_size() -> int:
-    return dist.get_world_size() if is_dist_avail_and_initialized() else 1
+def init_runtime(device: str = "auto") -> Runtime:
+    world_size = int(os.environ.get("WORLD_SIZE", 1))
+    if world_size == 1:
+        return Runtime(pick_device(device))
+    rank, local_rank = int(os.environ["RANK"]), int(os.environ["LOCAL_RANK"])
+    use_cuda = torch.cuda.is_available() and device != "cpu"
+    if use_cuda:
+        torch.cuda.set_device(local_rank)
+    dist.init_process_group("nccl" if use_cuda else "gloo", timeout=timedelta(hours=2))
+    return Runtime(torch.device("cuda", local_rank) if use_cuda else torch.device("cpu"), rank, world_size)
 
 
-def is_main_process() -> bool:
-    return get_rank() == 0
-
-
-def init_distributed(backend: str = "nccl") -> tuple[bool, int, int, int]:
-    if "RANK" not in os.environ or "WORLD_SIZE" not in os.environ:
-        return False, 0, 1, 0
-    rank = int(os.environ["RANK"])
-    world_size = int(os.environ["WORLD_SIZE"])
-    local_rank = int(os.environ.get("LOCAL_RANK", 0))
-    torch.cuda.set_device(local_rank)
-    dist.init_process_group(backend=backend, init_method="env://")
-    dist.barrier()
-    return True, rank, world_size, local_rank
-
-
-def cleanup_distributed() -> None:
-    if is_dist_avail_and_initialized():
-        dist.barrier()
+def shutdown(runtime: Runtime) -> None:
+    if runtime.distributed:
         dist.destroy_process_group()
-
-
-def reduce_tensor(tensor: torch.Tensor, average: bool = True) -> torch.Tensor:
-    if not is_dist_avail_and_initialized():
-        return tensor
-    reduced = tensor.clone()
-    dist.all_reduce(reduced, op=dist.ReduceOp.SUM)
-    if average:
-        reduced /= get_world_size()
-    return reduced
-
-
-def sync_bn_if_needed(model: torch.nn.Module, enabled: bool) -> torch.nn.Module:
-    if enabled and is_dist_avail_and_initialized():
-        return torch.nn.SyncBatchNorm.convert_sync_batchnorm(model)
-    return model
-
-
-def ddp_model(model: torch.nn.Module, enabled: bool, local_rank: int) -> torch.nn.Module:
-    if enabled and is_dist_avail_and_initialized():
-        return torch.nn.parallel.DistributedDataParallel(
-            model, device_ids=[local_rank], output_device=local_rank, find_unused_parameters=False
-        )
-    return model
-
-
-def maybe_autocast(enabled: bool, dtype: torch.dtype = torch.float16):
-    if enabled and torch.cuda.is_available():
-        return torch.autocast(device_type="cuda", dtype=dtype)
-    return nullcontext()

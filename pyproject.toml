@@ -1,29 +1,37 @@
 [build-system]
-requires = ["setuptools>=68", "wheel"]
+requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "adapt-pedestrian-intention"
-version = "0.1.0"
-description = "Research-grade PyTorch implementation of ADAPT for pedestrian crossing intention prediction"
+version = "1.0.0"
+description = "ADAPT: adaptive cross-modal fusion with sparse attention for pedestrian crossing intention prediction"
 readme = "README.md"
+license = { file = "LICENSE" }
 requires-python = ">=3.10"
-authors = [{name = "OpenAI"}]
 dependencies = [
-  "torch>=2.1.0",
-  "torchvision>=0.16.0",
-  "timm>=0.9.12",
-  "mamba-ssm>=1.2.0",
-  "numpy>=1.24.0",
-  "Pillow>=10.0.0",
-  "PyYAML>=6.0.1",
-  "scikit-learn>=1.4.0",
-  "tensorboard>=2.15.0",
-  "tqdm>=4.66.0"
+  "torch>=2.1", "timm>=1.0", "einops", "numpy", "pillow", "pyyaml", "scikit-learn", "tensorboard", "tqdm",
+  "matplotlib", "safetensors",
 ]
 
-[tool.setuptools]
-packages = ["adapt"]
+[project.optional-dependencies]
+mamba = ["mamba-ssm>=1.2.0"]                       # needs CUDA; see docs/KAGGLE.md
+preprocess = ["transformers>=4.45", "opencv-python-headless"]
+dev = ["pytest", "ruff"]
 
-[tool.setuptools.package-dir]
-adapt = "adapt"
+[tool.setuptools.packages.find]
+include = ["adapt*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "tests"]
+
+[tool.ruff]
+line-length = 120
+extend-exclude = ["data", "outputs", "dist", "notebooks"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "C4", "RET"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["adapt", "synthetic", "install_mamba"]

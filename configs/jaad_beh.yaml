@@ -1,9 +1,8 @@
-base: base.yaml
+base: full.yaml
 experiment_name: adapt_jaad_beh
-
 data:
-  dataset_name: jaad_beh
-  speed_max: 60.0
-  train_manifest: ./manifests/jaad_beh_train.json
-  val_manifest: ./manifests/jaad_beh_val.json
-  test_manifest: ./manifests/jaad_beh_test.json
+  dataset: jaad_beh
+  root: data/processed/jaad_beh
+  train_manifest: data/processed/jaad_beh/train.jsonl
+  val_manifest: data/processed/jaad_beh/val.jsonl
+  test_manifest: data/processed/jaad_beh/test.jsonl
